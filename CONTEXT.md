@@ -4,7 +4,7 @@ Project context for humans and agents: what this is, where it stands, and what c
 
 ## What this project is
 
-**Orbital Code** (internal codename **Omnicode**, Go module `github.com/distroaryan/omniroute`) is a hand-built agentic coding harness in Go — the same category as Claude Code or Codex: a CLI that talks to an LLM, hands it a small set of local tools, and runs a loop until the model stops asking for tools.
+**OrbitalCode** (Go module `github.com/distroaryan/orbitalcode`, binary `orbitalcode`) is a hand-built agentic coding harness in Go — the same category as Claude Code or Codex: a CLI that talks to an LLM, hands it a small set of local tools, and runs a loop until the model stops asking for tools.
 
 Two goals drive the design:
 
@@ -22,19 +22,25 @@ What actually works today:
 | Interactive REPL (`You:` prompt, `exit`/`quit`) | Done |
 | Multi-step agentic loop: model → tool calls → results → model | Done |
 | `read_file` tool | Done |
-| `write_file` tool (creates parent dirs) | Done (uncommitted) |
+| `write_file` tool (creates parent dirs) | Done |
 | System prompt describing the agent and its tool use | Done |
 
-What the spec requires but does **not** exist yet:
+What the spec requires but does **not** exist yet (the full ordered list is in [ROADMAP.md](ROADMAP.md)):
 
 - **Streaming** — output arrives as one blob per turn (`CreateChatCompletion`), not delta-by-delta.
 - **`Ctrl-C` → cancel** — the loop ignores SIGINT; there is no signal handling, and `context.Background()` is never cancelled.
 - **Budgets** — no `maxTurns` / `maxTokens` / `maxSeconds` / `maxUsd`, no per-model pricing, no `budget_exceeded` stop reason.
 - **Event stream** — `AgentEvent` (text_delta, tool_call, tool_result, turn_end, run_end, error) is spec-only; the current code prints with `fmt.Printf`.
 - **`Provider` interface** — `internal/agent` is coupled to `*openai.Client`.
+- **Editing and search** — no `edit_file`, `grep`, `glob` or `list_dir`; whole-file `write_file` is the only way to change code.
 - **Remaining tools** — `list_dir`, `run_shell` (with confirmation), `http_get`.
-- **CLI ergonomics** — the spec's `agent run <task>` non-interactive form; today it is REPL-only, with no flags and no `--model`/`--tools` selection.
+- **Sessions** — no persistence, resume, fork or undo; every process start is a blank transcript.
+- **Context management** — no token accounting, tool-output truncation or compaction; long runs fail at the provider limit.
+- **Safety layers** — no permission engine and no OS sandbox; paths and shell (when added) are unguarded.
+- **CLI ergonomics** — the spec's `orbitalcode run <task>` non-interactive form; today it is REPL-only, with no flags and no `--model`/`--tools` selection.
 - **Tests** — none. `go test ./...` passes vacuously.
+
+For the full capability inventory against OpenCode/Pi/Codex/Claude Code, see the coverage table in [ROADMAP.md](ROADMAP.md) and the survey in [PLAN.md](PLAN.md) §2.
 
 ## How a request flows today
 
@@ -73,27 +79,33 @@ Key types: `tool.ToolDefinition` (`Name`, `Description`, `Parameters jsonschema.
 
 ## Known rough edges / inconsistencies
 
-- **Naming:** module `omniroute`, README "Orbital Code", system prompt "Omnicode", startup banner "Omnicode Agent". Pick one product name eventually; do not churn imports to do it.
-- **`index.html`** at the repo root is a standalone calculator demo, apparently produced by testing the agent's `write_file` tool. It is untracked and not part of the program. Same for the uncommitted edits in `cmd/main.go`.
+- **Naming:** resolved on 2026-11-23 — product and binary are **OrbitalCode** / `orbitalcode`, module is `github.com/distroaryan/orbitalcode`, project config will live in `.orbitalcode/`. The repository folder name is independent and may still change.
+- **`index.html`** at the repo root is a standalone calculator demo, apparently produced by testing the agent's `write_file` tool. It is untracked and not part of the program.
 - **`.env` is now ignored and untracked** (`git rm --cached .env` + [.gitignore](.gitignore)). If the key was ever committed, treat it as leaked and rotate it.
 - **One tool call per result message ordering** is correct today (assistant message first, then all tool results), but there is no guard against a provider returning a tool call for an unknown tool name — handled as an error string, which is adequate.
 - **`resp.Choices[0]`** is indexed without a length check; a provider returning zero choices panics.
 - **`max_tokens`, temperature, timeouts** are unset; defaults from the provider apply. There is no retry/backoff for rate limits or transient 5xx.
 - **`go.mod` pins `go 1.27.4`** and both deps are marked `// indirect` despite being direct imports.
-- **All `.go` files use CRLF** line endings, so `gofmt -l` flags the entire repo; `go vet` currently fails on `fmt.Println("...\n")` in `cmd/main.go:50`.
-- **README.md is a single title line** — it still needs a real intro, install steps, and usage.
+- **Line endings:** tracked `.go` files are LF in `HEAD`; working-tree drift to CRLF has happened before. Add `.gitattributes` before the folder move.
+- **`outputSchema`** exists in the spec but not in `tool.ToolDefinition`; either implement structured results in Phase 3 or remove it from the spec.
 
-## Suggested next steps (rough order)
+## Suggested next steps
 
-1. **Confirm the `.env` removal is committed** and rotate the Groq key if it was ever pushed. `.gitignore` now covers `.env`.
-2. **Event stream + rendering.** Define `AgentEvent` and have `Run` emit events; keep a plain-text renderer for the CLI. This makes streaming and cancellation tractable instead of bolted on.
-3. **Cancellation.** `signal.NotifyContext(context.Background(), os.Interrupt)` in `cmd/main.go`; thread `ctx` through every blocking call; emit `aborted` on exit.
-4. **Provider abstraction.** Move `*openai.Client` behind a `Provider` interface, define the internal message/content-block types, and translate to/from OpenAI at the boundary. Add a second provider (or a fake) to prove the seam.
-5. **Budget.** Turns/seconds now; tokens/USD once usage is read from responses.
-6. **Claude-Code tools.** `list_dir` → `run_shell` with a mandatory confirmation hook → `http_get`. Introduce `env: {cwd, confirm()}` before `run_shell`.
-7. **Non-interactive mode.** `agent run "<task>"` that loops without stdin, prints events, exits with a status code.
-8. **Tests.** Table tests for each tool's `Execute` (happy path, bad JSON, missing file, nested dir creation) and loop tests against a stub `Provider`.
-9. **README + Dockerfile/build script** so a newcomer can run it in under a minute.
+Ordering follows **capability and risk**, not surface area. See [ROADMAP.md](ROADMAP.md) for the authoritative checklists and [PLAN.md](PLAN.md) for the design reasoning and the competitive capability baseline.
+
+1. **Phase 1 leftovers** — guard `resp.Choices[0]`, settle `outputSchema`, add `.gitattributes`, `go mod tidy`.
+2. **Phase 2 — Runtime core (slim).** Provider seam + neutral message types, `Run(ctx, task)` decoupled from the REPL, event bus, cancellation, turn/time stops, stub-provider tests.
+3. **Phase 3 — Inspect & edit core (next capability).** `tool.Env`, ranged `read_file`, exact-match `edit_file` with staleness checks, `list_dir`, `grep`, `glob`, parallel reads, first eval fixtures. The agent currently cannot edit an existing file without rewriting all of it.
+4. **Phase 4 — Execution & approvals.** Rule engine, shell scanner, saved approvals, `run_shell`, `webfetch`, protected paths, audit log.
+5. **Phase 5 — Sandbox & isolation.** Linux bwrap+seccomp, macOS Seatbelt, profiles, network policy, credential scrubbing, process control, escape suite.
+6. **Phase 6 — Sessions & durability.** JSONL event log, resume, fork, checkpoint/revert, worktrees, export.
+7. **Phase 7 — Context engineering.** Usage/cost, window budgets, truncation, compaction, `AGENTS.md` hierarchy.
+8. **Phase 8 — Providers & routing.** Anthropic adapter, model registry, auth, fallback, retries.
+9. **Phase 9 — Interfaces.** Non-interactive `run`, streaming renderer, TUI, server + SDK.
+10. **Phase 10 — Extensibility.** Config layering, MCP, plugins, skills, commands, custom agents, hooks, LSP.
+11. **Phase 11 — Workflows.** Plan mode, todos, subagents, background jobs, git/commit/PR.
+12. **Phase 12 — Quality.** Evals, record/replay, security suite, telemetry, performance, docs.
+13. **Release track R0–R6** runs in parallel — dev build, binaries, installers, supply chain, updates, docs, package managers.
 
 ## Glossary
 

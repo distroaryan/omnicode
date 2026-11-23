@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/distroaryan/omniroute/internal/tool"
+	"github.com/distroaryan/orbitalcode/internal/tool"
 	"github.com/sashabaranov/go-openai"
 )
 
@@ -31,7 +31,7 @@ func New(
 		messages: []openai.ChatCompletionMessage{
 			{
 				Role:    openai.ChatMessageRoleSystem,
-				Content: "You are Omnicode, an autonomous code-editing agent. You have tools to inspect and modify files. Use your tools whenever you need external information.",
+				Content: "You are OrbitalCode, an autonomous code-editing agent. You have tools to inspect and modify files. Use your tools whenever you need external information.",
 			},
 		},
 	}
@@ -60,7 +60,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	for {
 		userInput, ok := a.getUserMessage()
 		if !ok || userInput == "exit" || userInput == "quit" {
-			fmt.Println("Exiting Omnicode. Goodbye!")
+			fmt.Println("Exiting OrbitalCode. Goodbye!")
 			return nil
 		}
 		a.messages = append(a.messages, openai.ChatCompletionMessage{

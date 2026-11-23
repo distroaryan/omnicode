@@ -7,9 +7,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/distroaryan/omniroute/internal/agent"
-	"github.com/distroaryan/omniroute/internal/config"
-	"github.com/distroaryan/omniroute/internal/tool"
+	"github.com/distroaryan/orbitalcode/internal/agent"
+	"github.com/distroaryan/orbitalcode/internal/config"
+	"github.com/distroaryan/orbitalcode/internal/tool"
 	"github.com/sashabaranov/go-openai"
 )
 
@@ -46,9 +46,9 @@ func main() {
 		tool.WriteFileTool,
 	}
 	// 5. Initialize and run Agent
-	omniAgent := agent.New(client, cfg.Model, getUserMessage, tools)
-	fmt.Println("Omnicode Agent initialized! Type 'exit' to quit.")
-	if err := omniAgent.Run(context.Background()); err != nil {
+	orbitalAgent := agent.New(client, cfg.Model, getUserMessage, tools)
+	fmt.Println("OrbitalCode Agent initialized! Type 'exit' to quit.")
+	if err := orbitalAgent.Run(context.Background()); err != nil {
 		fmt.Printf("Fatal agent error: %v\n", err)
 	}
 }

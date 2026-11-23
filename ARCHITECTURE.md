@@ -1,9 +1,11 @@
-# Orbital Code Architecture 
+# OrbitalCode Architecture 
+
+> Scope: this document specifies the agent entities, contracts and loop. For the broader system design and the order things get built, see [ROADMAP.md](ROADMAP.md) and [PLAN.md](PLAN.md). Where this file and the roadmap disagree on sequencing, the roadmap wins; where they disagree on the loop/entities, this file wins.
 
 ## Phase-1: Building the file_read tool call and setting up the project.
 
 ### Requirements:
-- User runs "agent run <tasks>" -> CLI embeds Agent in-process, prints events
+- User runs "orbitalcode run <tasks>" -> CLI embeds Agent in-process, prints events
 - User sees text streaming delta by delta, sees tool calls and results as they happen
 - User can run Ctrl - C to interrupt the agent and stop the execution. Clean shutdown and partial results are returned. 
 - Run stops on end_turn or when budget is exceeded
@@ -102,5 +104,5 @@
       append { role: user, content: [tool_result blocks] } to messages 
 
 #### cmd/agent (CLI):
-- agent run <task>
+- orbitalcode run <task>
 - SIGINT -> cancel(user)

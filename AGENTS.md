@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository.
 
 ## Project in one line
 
-**Orbital Code** (a.k.a. Omnicode) is a from-scratch, provider-agnostic agentic coding harness written in Go — a small Claude Code / Codex-style CLI that streams model output, executes local tools, and loops until the task is done.
+**OrbitalCode** is a from-scratch, provider-agnostic agentic coding harness written in Go — a small Claude Code / Codex-style CLI that streams model output, executes local tools, and loops until the task is done.
 
 Read [CONTEXT.md](CONTEXT.md) for current state and [ARCHITECTURE.md](ARCHITECTURE.md) for the target design. `ARCHITECTURE.md` is the spec; the code is an early, partial implementation of it. When they disagree, the spec wins for design questions, the code wins for facts.
 
@@ -18,7 +18,7 @@ go build ./...
 go run ./cmd
 
 # vet / format
-go vet ./...            # currently fails on cmd/main.go:50 (redundant newline in fmt.Println)
+go vet ./...            # currently clean; keep it that way
 gofmt -d <file>         # inspect real formatting diffs
 ```
 
@@ -38,7 +38,7 @@ ARCHITECTURE.md          Phase-1 spec: entities, contracts, event model
 CONTEXT.md               project status, decisions, gaps, next steps
 ```
 
-Planned but **not yet present**: `internal/provider/` (LLM abstraction), `internal/cli/` (flag parsing, event rendering), a `Budget` type, an event stream.
+Planned but **not yet present**: `internal/provider/` (LLM abstraction), `internal/cli/` (flag parsing, event rendering), the expanded package layout in [PLAN.md](PLAN.md) §3.1, a `Budget` type, and an event stream.
 
 ## Architecture rules to preserve
 
@@ -81,7 +81,7 @@ Planned tools from the spec: `list_dir`, `run_shell` (**must** require confirmat
 
 - **Do not commit** scratch or demo artifacts. `index.html` (a calculator demo) and uncommitted `cmd/main.go` edits are local experiments; leave them alone unless the task is about them.
 - **Small, reviewable commits** with conventional prefixes (`feat:`, `fix:`, `chore:`, `docs:`), matching existing history.
-- **Keep naming consistent:** the module is `github.com/distroaryan/omniroute`; the product is "Orbital Code"/"Omnicode". Do not rename the module or move `internal/*` to a new import path as a drive-by change.
+- **Keep naming consistent:** the module is `github.com/distroaryan/orbitalcode`; the product and binary are **OrbitalCode** / `orbitalcode`. Project config is `.orbitalcode/`. Do not rename the module or move `internal/*` to a new import path as a drive-by change; the repository folder name is independent of the module path.
 - If you change behavior described in `ARCHITECTURE.md`, update that file and `CONTEXT.md` in the same change.
 - Do not claim streaming, budgets, cancellation, or confirmation prompts work until they are actually implemented — they are **not** implemented today.
 - When you finish, report: what changed, how you verified it (`go build`, `go vet`, manual REPL run), and any spec gaps you left behind.
@@ -89,7 +89,7 @@ Planned tools from the spec: `list_dir`, `run_shell` (**must** require confirmat
 ## Definition of done
 
 1. `go build ./...` passes.
-2. `go vet ./...` reports no *new* findings (it currently fails on the pre-existing redundant newline in `cmd/main.go:50`; fix it if you touch that line).
+2. `go vet ./...` reports no new findings (currently clean).
 3. Your own changes are `gofmt`-clean when checked with `gofmt -d` (ignore `\r`-only diffs).
 4. The agent still starts (`go run ./cmd`) and, with a valid `GROQ_API_KEY`, completes a basic prompt.
 5. Docs touched by the change are updated.
