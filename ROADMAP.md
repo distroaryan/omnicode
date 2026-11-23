@@ -29,7 +29,7 @@ Minimal working harness: one model call, two tools, a REPL.
 - [x] `write_file` (with parent-dir creation), registered in `cmd/main.go`
 - [x] Inner agentic loop: model → tool calls → tool results → model, until no tool calls
 - [x] System prompt describing the agent and its tool use
-- [x] Git hygiene: `.env` untracked + ignored (commit `780723f`), `index.html` ignored
+- [x] Git hygiene: `.env` untracked + ignored, and purged from `master` history, `index.html` ignored
 
 **Exit:** an operator can ask the agent to read and write a file and it does.
 
