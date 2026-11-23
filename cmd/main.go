@@ -43,10 +43,11 @@ func main() {
 	// 4. Register tools
 	tools := []tool.ToolDefinition{
 		tool.ReadFileTool,
+		tool.WriteFileTool,
 	}
 	// 5. Initialize and run Agent
 	omniAgent := agent.New(client, cfg.Model, getUserMessage, tools)
-	fmt.Println("Omnicode Agent initialized! Type 'exit' to quit.\n")
+	fmt.Println("Omnicode Agent initialized! Type 'exit' to quit.")
 	if err := omniAgent.Run(context.Background()); err != nil {
 		fmt.Printf("Fatal agent error: %v\n", err)
 	}
