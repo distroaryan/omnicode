@@ -10,7 +10,7 @@
 - User can run Ctrl - C to interrupt the agent and stop the execution. Clean shutdown and partial results are returned. 
 - Run stops on end_turn or when budget is exceeded
 - Provider agnostic 
-- local tools: read_file, write_file, list_dir, run_shell (confirm), http_get
+- local tools: read_file (offset/limit), edit_file (exact match), write_file, list_dir, grep, glob, run_shell (confirm), webfetch
 
 ### Entities:
 

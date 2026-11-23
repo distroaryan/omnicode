@@ -61,7 +61,7 @@ Follow `internal/tool/write_file.go` exactly:
 5. Register it in the slice in `cmd/main.go`.
 6. Tools that mutate the filesystem or run anything must be explicit about side effects in `Description`.
 
-Planned tools from the spec: `list_dir`, `run_shell` (**must** require confirmation before executing), `http_get`.
+Planned tools from the roadmap: `edit_file`, `list_dir`, `grep`, `glob`, `run_shell` (**must** require confirmation before executing), `webfetch`.
 
 ## Config and secrets
 

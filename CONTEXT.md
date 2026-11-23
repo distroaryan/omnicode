@@ -33,7 +33,7 @@ What the spec requires but does **not** exist yet (the full ordered list is in [
 - **Event stream** — `AgentEvent` (text_delta, tool_call, tool_result, turn_end, run_end, error) is spec-only; the current code prints with `fmt.Printf`.
 - **`Provider` interface** — `internal/agent` is coupled to `*openai.Client`.
 - **Editing and search** — no `edit_file`, `grep`, `glob` or `list_dir`; whole-file `write_file` is the only way to change code.
-- **Remaining tools** — `list_dir`, `run_shell` (with confirmation), `http_get`.
+- **Remaining core tools** — `edit_file`, `list_dir`, `grep`, `glob`, `run_shell` (with confirmation), `webfetch`.
 - **Sessions** — no persistence, resume, fork or undo; every process start is a blank transcript.
 - **Context management** — no token accounting, tool-output truncation or compaction; long runs fail at the provider limit.
 - **Safety layers** — no permission engine and no OS sandbox; paths and shell (when added) are unguarded.

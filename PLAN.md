@@ -1,11 +1,11 @@
 # PLAN.md
 
-**Tracked design doc.** This is where plans and architecture get argued out before they become decisions. Conclusions get copied into [ROADMAP.md](ROADMAP.md) or [ARCHITECTURE.md](ARCHITECTURE.md); this file keeps the reasoning, options and competitive baseline.
+**Design reasoning and competitive survey.** [ROADMAP.md](ROADMAP.md) is the authoritative plan for ordering, scope and per-phase design commitments; this file keeps the longer rationale, options, rejected alternatives and the competitive baseline behind those commitments. When they disagree about what gets built or when, the roadmap wins.
 
 | File | Role | Tracked? |
 |---|---|---|
-| `PLAN.md` (this) | Deep design thinking: options, trade-offs, target architecture | Yes |
-| `ROADMAP.md` | Agreed phases, checklists, capability map | Yes |
+| `PLAN.md` (this) | Rationale, options, competitive survey, decision history | Yes |
+| `ROADMAP.md` | Authoritative phases, designs, checklists, completion criteria | Yes |
 | `MEMORY.md` | Cross-session state: what happened, what's next | No |
 | `ARCHITECTURE.md` | The spec. Wins over the code for design questions | Yes |
 
