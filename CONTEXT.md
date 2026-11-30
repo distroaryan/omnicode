@@ -40,7 +40,7 @@ What the spec requires but does **not** exist yet (the full ordered list is in [
 - **CLI ergonomics** — the spec's `orbitalcode run <task>` non-interactive form; today it is REPL-only, with no flags and no `--model`/`--tools` selection.
 - **Tests** — none. `go test ./...` passes vacuously.
 
-For the full capability inventory against OpenCode/Pi/Codex/Claude Code, see the coverage table in [ROADMAP.md](ROADMAP.md) and the survey in [PLAN.md](PLAN.md) §2.
+For the ordered list of implemented and planned capabilities, see [ROADMAP.md](ROADMAP.md).
 
 ## How a request flows today
 
@@ -85,27 +85,18 @@ Key types: `tool.ToolDefinition` (`Name`, `Description`, `Parameters jsonschema.
 - **One tool call per result message ordering** is correct today (assistant message first, then all tool results), but there is no guard against a provider returning a tool call for an unknown tool name — handled as an error string, which is adequate.
 - **`resp.Choices[0]`** is indexed without a length check; a provider returning zero choices panics.
 - **`max_tokens`, temperature, timeouts** are unset; defaults from the provider apply. There is no retry/backoff for rate limits or transient 5xx.
-- **`go.mod` pins `go 1.27.4`** and both deps are marked `// indirect` despite being direct imports.
-- **Line endings:** tracked `.go` files are LF in `HEAD`; working-tree drift to CRLF has happened before. Add `.gitattributes` before the folder move.
-- **`outputSchema`** exists in the spec but not in `tool.ToolDefinition`; either implement structured results in Phase 3 or remove it from the spec.
+- **`go.mod` pins `go 1.27.4`**.
+- **Line endings:** tracked `.go` files are LF in `HEAD`; working-tree drift to CRLF has happened before. Add `.gitattributes` to enforce LF.
 
 ## Suggested next steps
 
-Ordering follows **capability and risk**, not surface area. See [ROADMAP.md](ROADMAP.md) for the authoritative checklists and [PLAN.md](PLAN.md) for the design reasoning and the competitive capability baseline.
+See [ROADMAP.md](ROADMAP.md) for the authoritative checklist:
 
-1. **Phase 1 leftovers** — guard `resp.Choices[0]`, settle `outputSchema`, add `.gitattributes`, `go mod tidy`.
-2. **Phase 2 — Runtime core (slim).** Provider seam + neutral message types, `Run(ctx, task)` decoupled from the REPL, event bus, cancellation, turn/time stops, stub-provider tests.
-3. **Phase 3 — Inspect & edit core (next capability).** `tool.Env`, ranged `read_file`, exact-match `edit_file` with staleness checks, `list_dir`, `grep`, `glob`, parallel reads, first eval fixtures. The agent currently cannot edit an existing file without rewriting all of it.
-4. **Phase 4 — Execution & approvals.** Rule engine, shell scanner, saved approvals, `run_shell`, `webfetch`, protected paths, audit log.
-5. **Phase 5 — Sandbox & isolation.** Linux bwrap+seccomp, macOS Seatbelt, profiles, network policy, credential scrubbing, process control, escape suite.
-6. **Phase 6 — Sessions & durability.** JSONL event log, resume, fork, checkpoint/revert, worktrees, export.
-7. **Phase 7 — Context engineering.** Usage/cost, window budgets, truncation, compaction, `AGENTS.md` hierarchy.
-8. **Phase 8 — Providers & routing.** Anthropic adapter, model registry, auth, fallback, retries.
-9. **Phase 9 — Interfaces.** Non-interactive `run`, streaming renderer, TUI, server + SDK.
-10. **Phase 10 — Extensibility.** Config layering, MCP, plugins, skills, commands, custom agents, hooks, LSP.
-11. **Phase 11 — Workflows.** Plan mode, todos, subagents, background jobs, git/commit/PR.
-12. **Phase 12 — Quality.** Evals, record/replay, security suite, telemetry, performance, docs.
-13. **Release track R0–R6** runs in parallel — dev build, binaries, installers, supply chain, updates, docs, package managers.
+1. **Stability & safety fixes** — guard `resp.Choices[0]`, skip empty REPL input, check `scanner.Err()`, add `SIGINT` cancellation and a max-turns guard, add `.gitattributes`.
+2. **Core runtime & provider abstraction** — provider-neutral types + `Provider` interface, isolate `go-openai` in an adapter, decouple `Agent.Run(ctx, task)` from the REPL, add unit tests with a stub provider.
+3. **Inspect & edit tools** — `tool.Env` with path containment, ranged `read_file`, exact-match `edit_file`, `list_dir`, `grep`, `glob`.
+4. **Execution, approvals & sandboxing** — confirmation gate, `run_shell`, `webfetch`, protected paths, OS-level sandbox.
+5. **Sessions, context & CLI polish** — streaming output, non-interactive `run` mode, session persistence, context compaction, additional providers.
 
 ## Glossary
 
