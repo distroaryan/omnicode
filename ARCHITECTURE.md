@@ -11,7 +11,7 @@ OrbitalCode is a single-binary Go CLI organized into four packages:
 |  - Builds *openai.Client (Groq / OpenAI-compatible)               |
 |  - Creates stdin scanner callback: getUserMessage()               |
 |  - Registers tools: [ReadFileTool, WriteFileTool]                 |
-|  - Calls agent.New(...).Run(context.Background())                 |
+|  - Calls agent.New(...).Run(ctx) (with SIGINT/SIGTERM & 2m timeout) |
 +---------+-----------------------+-----------------------+---------+
           |                       |                       |
           v                       v                       v
@@ -48,8 +48,9 @@ flowchart LR
 
 `Agent.Run(ctx)` runs two nested loops:
 
-1. **Outer REPL loop:** Reads a line from `stdin` via `getUserMessage()`. Exits on EOF (`!ok`), `"exit"`, or `"quit"`. Otherwise appends a `user` message to `Agent.messages`.
-2. **Inner agentic loop:** Sends the full `Agent.messages` history and tool schemas to `CreateChatCompletion` (synchronous, non-streaming).
+1. **Outer REPL loop:** Reads a line from `stdin` via `getUserMessage()`. Exits on EOF (`!ok`), `"exit"`, `"quit"`, or cancelled `ctx`. Skips empty lines. Otherwise appends a `user` message to `Agent.messages`.
+2. **Inner agentic loop:** Runs up to `defaultMaxTurns` (25) iterations, sending `Agent.messages` and tool schemas to `CreateChatCompletion` (synchronous, non-streaming).
+   - If the call fails (non-cancellation) or `resp.Choices` is empty: drops the trailing unanswered `user` message, reports the error to `stderr`, and returns to the outer REPL loop.
    - If the response contains `ToolCalls`: appends the `assistant` message first, executes each tool sequentially, appends a `tool` message with matching `ToolCallID` for each result (including errors as text), and repeats the inner loop.
    - If the response has no `ToolCalls`: appends the `assistant` message, prints `Assistant: <content>`, and breaks back to the outer REPL loop.
 
@@ -120,7 +121,8 @@ sequenceDiagram
 | Package | File(s) | Responsibility |
 |---|---|---|
 | `main` | [cmd/main.go](cmd/main.go) | Loads config, constructs `*openai.Client`, sets up `bufio.Scanner`, registers tools, runs `Agent.Run`. |
-| `config` | [internal/config/config.go](internal/config/config.go) | Loads `.env` (optional) and reads `GROQ_API_KEY` (required), `MODEL` (default `openai/gpt-oss-120b`), `GROQ_BASE_URL` (default `https://api.groq.com/openai/v1`). |
+| `config` | [internal/config/config.go](internal/config/config.go) | Loads `.env` (optional) and reads `GROQ_API_KEY` (required), `MODEL` (default `openai/gpt-oss-120b`), `GROQ_BASE_URL` (default `https://api.groq.com/openai/v1`, validated `https`). |
+| `logging` | [internal/logging/logging.go](internal/logging/logging.go) | Provides `slog`-based structured logger constructors (`New`, `Nop`). |
 | `agent` | [internal/agent/agent.go](internal/agent/agent.go) | Owns conversation `messages` (starting with a system prompt), tool lookup, and the REPL + tool-calling loop. |
 | `tool` | [internal/tool/tool.go](internal/tool/tool.go) | Defines `ToolDefinition` (`Name`, `Description`, `Parameters`, `Execute`) and `ToOpenAITool()`. |
 | `tool` | [internal/tool/read_file.go](internal/tool/read_file.go) | `read_file`: reads an entire file from disk via `os.ReadFile`. |
@@ -131,6 +133,4 @@ sequenceDiagram
 - **SDK coupling:** `internal/agent` and `internal/tool` depend directly on `sashabaranov/go-openai` rather than a provider-agnostic interface.
 - **No streaming:** `CreateChatCompletion` blocks until the full response is returned.
 - **No safety boundaries:** `read_file` and `write_file` have no path containment, size caps, or confirmation prompts.
-- **No cancellation or budgets:** `cmd/main.go` passes `context.Background()` with no `SIGINT` handler, and the inner loop has no max-turns or timeout guard.
-- **Unsafe indexing:** `resp.Choices[0]` is accessed without a length check.
 - **No tests:** `go test ./...` has no test files yet.

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 
 	"github.com/joho/godotenv"
@@ -27,6 +28,10 @@ func Load() (*Config, error) {
 	baseURL := os.Getenv("GROQ_BASE_URL")
 	if baseURL == "" {
 		baseURL = "https://api.groq.com/openai/v1"
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return nil, fmt.Errorf("invalid GROQ_BASE_URL %q: must be an https URL with a host", baseURL)
 	}
 	return &Config{
 		APIKey:  apiKey,

@@ -28,8 +28,8 @@ What actually works today:
 What the spec requires but does **not** exist yet (the full ordered list is in [ROADMAP.md](ROADMAP.md)):
 
 - **Streaming** — output arrives as one blob per turn (`CreateChatCompletion`), not delta-by-delta.
-- **`Ctrl-C` → cancel** — the loop ignores SIGINT; there is no signal handling, and `context.Background()` is never cancelled.
-- **Budgets** — no `maxTurns` / `maxTokens` / `maxSeconds` / `maxUsd`, no per-model pricing, no `budget_exceeded` stop reason.
+- **`Ctrl-C` mid-turn** — `SIGINT`/`SIGTERM` cancels `ctx` via `signal.NotifyContext`, though mid-stream partial output is not emitted because responses are non-streaming.
+- **Budgets** — `defaultMaxTurns` (25) caps tool turns per prompt, but there are no `maxTokens` / `maxSeconds` / `maxUsd` limits or per-model pricing.
 - **Event stream** — `AgentEvent` (text_delta, tool_call, tool_result, turn_end, run_end, error) is spec-only; the current code prints with `fmt.Printf`.
 - **`Provider` interface** — `internal/agent` is coupled to `*openai.Client`.
 - **Editing and search** — no `edit_file`, `grep`, `glob` or `list_dir`; whole-file `write_file` is the only way to change code.
@@ -82,11 +82,10 @@ Key types: `tool.ToolDefinition` (`Name`, `Description`, `Parameters jsonschema.
 - **Naming:** resolved on 2026-11-23 — product and binary are **OrbitalCode** / `orbitalcode`, module is `github.com/distroaryan/orbitalcode`, project config will live in `.orbitalcode/`. The repository folder name is independent and may still change.
 - **`index.html`** at the repo root is a standalone calculator demo, apparently produced by testing the agent's `write_file` tool. It is untracked and not part of the program.
 - **`.env` is now ignored and untracked** (`git rm --cached .env` + [.gitignore](.gitignore)). If the key was ever committed, treat it as leaked and rotate it.
-- **One tool call per result message ordering** is correct today (assistant message first, then all tool results), but there is no guard against a provider returning a tool call for an unknown tool name — handled as an error string, which is adequate.
-- **`resp.Choices[0]`** is indexed without a length check; a provider returning zero choices panics.
-- **`max_tokens`, temperature, timeouts** are unset; defaults from the provider apply. There is no retry/backoff for rate limits or transient 5xx.
+- **One tool call per result message ordering** is correct today (assistant message first, then all tool results), and unknown tool names return a conversational error string.
+- **`max_tokens` and temperature** are unset; defaults from the provider apply. HTTP requests use a 2-minute timeout, but there is no retry/backoff for rate limits or transient 5xx.
 - **`go.mod` pins `go 1.27.4`**.
-- **Line endings:** tracked `.go` files are LF in `HEAD`; working-tree drift to CRLF has happened before. Add `.gitattributes` to enforce LF.
+- **Line endings:** `.gitattributes` enforces LF (`* text=auto eol=lf`).
 
 ## Suggested next steps
 

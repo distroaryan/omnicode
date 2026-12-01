@@ -24,17 +24,20 @@ Tracks implemented features and planned future changes for **OrbitalCode**.
 
 ## Future Changes
 
-### 1. Stability & Safety Fixes (Next)
-- [ ] Guard `resp.Choices[0]` against empty provider responses.
-- [ ] Skip empty user input in the REPL instead of sending blank prompts to the LLM.
-- [ ] Check `scanner.Err()` in `cmd/main.go` and increase the scanner buffer size beyond 64 KiB.
-- [ ] Wire `signal.NotifyContext` for `SIGINT`/`SIGTERM` cancellation and add HTTP request timeouts.
-- [ ] Add a max-turns guard to the inner agentic loop to prevent infinite tool-call loops.
-- [ ] Add `.gitattributes` to enforce LF line endings.
+### 1. Stability & Safety Fixes
+- [x] Guard `resp.Choices[0]` against empty provider responses.
+- [x] Skip empty user input in the REPL instead of sending blank prompts to the LLM.
+- [x] Check `scanner.Err()` in `cmd/main.go` and increase the scanner buffer size beyond 64 KiB.
+- [x] Wire `signal.NotifyContext` for `SIGINT`/`SIGTERM` cancellation and add HTTP request timeouts.
+- [x] Add a max-turns guard to the inner agentic loop to prevent infinite tool-call loops.
+- [x] Report LLM call errors in the REPL instead of exiting `Run`.
+- [x] Validate `BaseURL` in `internal/config`.
+- [x] Add `.gitattributes` to enforce LF line endings.
 
-### 2. Core Runtime & Provider Abstraction
+### 2. Core Runtime & Provider Abstraction (Next)
 - [ ] Define provider-neutral message/content types and a `Provider` interface (`Complete` and `Stream`).
 - [ ] Move `go-openai` and `ToOpenAITool()` out of `internal/agent` and `internal/tool` into an OpenAI-compatible provider adapter.
+- [ ] Generalize `GROQ_API_KEY` and `GROQ_BASE_URL` env vars in `internal/config` for provider-agnostic use.
 - [ ] Decouple single-turn `Agent.Run(ctx, task)` from the outer REPL loop and introduce a structured event stream (`text_delta`, `tool_call`, `tool_result`, `error`, `run_end`).
 - [ ] Add unit tests for the agent loop and tools using a stub/fake provider (no network required).
 
@@ -42,6 +45,7 @@ Tracks implemented features and planned future changes for **OrbitalCode**.
 - [ ] Pass `context.Context` and a tool `Env` (`WorkDir`, path containment) into `Execute`.
 - [ ] Upgrade `read_file` with `offset`/`limit` line pagination, line numbers, size caps, and binary/directory checks.
 - [ ] Add `edit_file` (exact-match replacement with uniqueness check and atomic write).
+- [ ] Use atomic writes for `write_file` and surface a diff preview when overwriting existing files.
 - [ ] Add `list_dir`, `grep`, and `glob` tools.
 
 ### 4. Execution, Approvals & Sandboxing
