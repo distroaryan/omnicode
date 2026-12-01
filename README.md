@@ -1,6 +1,6 @@
 # OrbitalCode
 
-A provider-agnostic agentic coding harness in Go — a small, hackable Claude Code / Codex-style CLI that streams model output, calls local tools, and loops until the task is done.
+A provider-agnostic agentic coding harness in Go — a small, hackable Claude Code / Codex-style CLI that talks to an LLM, calls local tools, and loops until the task is done.
 
 Built from scratch to keep the internals understandable: the agent loop, tool protocol, permissions, sandbox and session log are ours, not a wrapped SDK framework.
 

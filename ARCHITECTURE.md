@@ -1,108 +1,136 @@
-# OrbitalCode Architecture 
+# OrbitalCode Architecture
 
-> Scope: this document specifies the agent entities, contracts and loop. For the broader system design and the order things get built, see [ROADMAP.md](ROADMAP.md) and [PLAN.md](PLAN.md). Where this file and the roadmap disagree on sequencing, the roadmap wins; where they disagree on the loop/entities, this file wins.
+## 1. Package Layout & Dependencies
 
-## Phase-1: Building the file_read tool call and setting up the project.
+OrbitalCode is a single-binary Go CLI organized into four packages:
 
-### Requirements:
-- User runs "orbitalcode run <tasks>" -> CLI embeds Agent in-process, prints events
-- User sees text streaming delta by delta, sees tool calls and results as they happen
-- User can run Ctrl - C to interrupt the agent and stop the execution. Clean shutdown and partial results are returned. 
-- Run stops on end_turn or when budget is exceeded
-- Provider agnostic 
-- local tools: read_file (offset/limit), edit_file (exact match), write_file, list_dir, grep, glob, run_shell (confirm), webfetch
+```text
++-------------------------------------------------------------------+
+|                           cmd/main.go                             |
+|  - Loads Config                                                   |
+|  - Builds *openai.Client (Groq / OpenAI-compatible)               |
+|  - Creates stdin scanner callback: getUserMessage()               |
+|  - Registers tools: [ReadFileTool, WriteFileTool]                 |
+|  - Calls agent.New(...).Run(context.Background())                 |
++---------+-----------------------+-----------------------+---------+
+          |                       |                       |
+          v                       v                       v
++-------------------+   +-------------------+   +-------------------+
+|  internal/config  |   |  internal/agent   |   |   internal/tool   |
+|  - godotenv       |   |  - Agent struct   |   |  - ToolDefinition |
+|  - Config{        |   |  - messages []    |   |  - ToOpenAITool() |
+|      BaseURL,     |   |  - Outer REPL     |   |  - ReadFileTool   |
+|      APIKey,      |   |  - Inner loop     |   |  - WriteFileTool  |
+|      Model        |   |                   |   |                   |
+|    }              |   +---------+---------+   +---------+---------+
++-------------------+             |                       |
+                                  +-----------+-----------+
+                                              |
+                                              v
+                                +---------------------------+
+                                | sashabaranov/go-openai    |
+                                | (HTTP client & schemas)   |
+                                +---------------------------+
+```
 
-### Entities:
+```mermaid
+flowchart LR
+    main["cmd/main.go"] --> config["internal/config"]
+    main --> agent["internal/agent"]
+    main --> tool["internal/tool"]
+    agent --> tool
+    agent --> openai["sashabaranov/go-openai"]
+    tool --> openai
+    config --> godotenv["joho/godotenv"]
+```
 
-#### Role: 
-- User 
-- Assistant 
+## 2. Runtime Execution Flow (Two Nested Loops)
 
-#### StopReason:
-- end_turn
-- budget_exceeded (max_tokens, max_turns)
+`Agent.Run(ctx)` runs two nested loops:
 
-#### ContentBlock:
-- text            { text: string}
-- tool_use        { id, name, input: JSON, output: JSON}
-- tool_result     { toolUseId, content: string, isError: boolean}
+1. **Outer REPL loop:** Reads a line from `stdin` via `getUserMessage()`. Exits on EOF (`!ok`), `"exit"`, or `"quit"`. Otherwise appends a `user` message to `Agent.messages`.
+2. **Inner agentic loop:** Sends the full `Agent.messages` history and tool schemas to `CreateChatCompletion` (synchronous, non-streaming).
+   - If the response contains `ToolCalls`: appends the `assistant` message first, executes each tool sequentially, appends a `tool` message with matching `ToolCallID` for each result (including errors as text), and repeats the inner loop.
+   - If the response has no `ToolCalls`: appends the `assistant` message, prints `Assistant: <content>`, and breaks back to the outer REPL loop.
 
-#### Message (record):
-- role: Role
-- content: ContentBlock[] 
+```text
+Start
+  |
+  v
+[Outer REPL Loop]
+  |-- getUserMessage() == "exit" / "quit" / EOF --> Exit
+  |
+  v
+Append {role: user, content: input}
+  |
+  v
+[Inner Agentic Loop] <-----------------------------------+
+  |                                                      |
+  v                                                      |
+client.CreateChatCompletion(ctx, model, messages, tools) |
+  |-- err != nil --> return error (exits Run)            |
+  |                                                      |
+  v                                                      |
+assistantMsg := resp.Choices[0].Message                  |
+  |                                                      |
+  +--[ len(ToolCalls) > 0 ]--+                           |
+  |                          |                           |
+  v (YES)                    v (NO)                      |
+Append assistantMsg        Append assistantMsg           |
+(must precede tool msgs)   Print "Assistant: <content>"  |
+For each tc in ToolCalls:    |                           |
+  findTool -> Execute        +--> Back to                |
+  Append role=tool                [Outer REPL Loop]      |
+  (errors become text)                                   |
+  |                                                      |
+  +------------------------------------------------------+
+```
 
-#### ToolDefinition (record):
-- name: string
-- description: string
-- inputSchema: JSONSchema
-- outputSchema: JSONSchema
+```mermaid
+sequenceDiagram
+    participant User as User (stdin)
+    participant Main as cmd/main.go
+    participant Agent as internal/agent
+    participant LLM as OpenAI-Compatible API
+    participant Tool as internal/tool
 
-#### Usage (record):
-- inputTokens: number
-- outputTokens: number
-- cacheReadTokens?: number (optional)
+    User->>Main: Enter prompt
+    Main->>Agent: getUserMessage() -> input
+    Agent->>Agent: Append role=user
 
-#### CompletionRequest (record):
-- system: string
-- messages: Message[]
-- tools: ToolDefinition[]
-- maxTokens: number
+    loop Inner Agentic Loop
+        Agent->>LLM: CreateChatCompletion(messages, tools)
+        LLM-->>Agent: resp.Choices[0].Message
+        alt ToolCalls present
+            Agent->>Agent: Append assistantMsg
+            loop For each ToolCall
+                Agent->>Tool: Execute(json.RawMessage)
+                Tool-->>Agent: output (or error string)
+                Agent->>Agent: Append role=tool (ToolCallID)
+            end
+        else No ToolCalls
+            Agent->>Agent: Append assistantMsg
+            Agent-->>User: Print Assistant response
+        end
+    end
+```
 
-#### CompletionResponse (record):
-- content: ContentBlock[]
-- stopReason: StopReason
-- usage: Usage 
+## 3. Core Components
 
-#### Provider (contract):
-- complete(cancel, request: CompletionRequest) -> CompletionResponse | error
+| Package | File(s) | Responsibility |
+|---|---|---|
+| `main` | [cmd/main.go](cmd/main.go) | Loads config, constructs `*openai.Client`, sets up `bufio.Scanner`, registers tools, runs `Agent.Run`. |
+| `config` | [internal/config/config.go](internal/config/config.go) | Loads `.env` (optional) and reads `GROQ_API_KEY` (required), `MODEL` (default `openai/gpt-oss-120b`), `GROQ_BASE_URL` (default `https://api.groq.com/openai/v1`). |
+| `agent` | [internal/agent/agent.go](internal/agent/agent.go) | Owns conversation `messages` (starting with a system prompt), tool lookup, and the REPL + tool-calling loop. |
+| `tool` | [internal/tool/tool.go](internal/tool/tool.go) | Defines `ToolDefinition` (`Name`, `Description`, `Parameters`, `Execute`) and `ToOpenAITool()`. |
+| `tool` | [internal/tool/read_file.go](internal/tool/read_file.go) | `read_file`: reads an entire file from disk via `os.ReadFile`. |
+| `tool` | [internal/tool/write_file.go](internal/tool/write_file.go) | `write_file`: creates parent directories if needed (`os.MkdirAll`) and writes/overwrites a file via `os.WriteFile`. |
 
-#### Tool (struct):
-- name: string
-- description: string
-- inputSchema: JSONSchema
-- execute: func(cancel, input, env: { cwd, confirm() }) -> string | error 
+## 4. Current Architectural Constraints & Known Gaps
 
-#### ToolRegistry (entity):
-- register(tool: Tool)
-- definitions() -> ToolDefinition[]
-- execute(cancel, name, rawInput, env) -> string | error
-
-#### Budget (record):
-- maxTurns, maxTokens, maxSeconds, maxUsd
-- pricing permodel
-- check(turns, totalUsage, elapsed)
-
-#### AgentEvent (tagged union on 'type'):
-- text_delta: { text: string }
-- tool_call: { id: string, name: string, input: JSON }
-- tool_result: { id: string, content: string, isError: boolean }
-- turn_end: { usage: Usage, stopReason: StopReason }
-- run_end: { finalText: string, totalUsage: Usage, reason: end_turn | budget_exceeded | aborted }
-- error: { message: string}
-
-#### Agent (entity): 
-- provider: Provider
-- tools: ToolRegistry
-- system: string
-- budget: Budget
-- messages: Message[]
-- new ({provider, tools, system, budget })
-- run (parentCancel, task) -> EventStream<AgentEvent>
-  loop():
-      budget_check() -> Exceeded ? cancel(budget), emit run_end(budget), return 
-      res = provider.complete(cancel, { system, messages, tools}) 
-            error? -> Emit error, return 
-      append { role: assistant, content: res.content } to messages 
-      emit turn_end 
-      if stopReason == "end_turn" -> emit run_end(end_turn), return
-      if stopReason == "budget_exceeded" -> emit run_end(budget_exceeded), return
-      if stopReason == "aborted" -> emit run_end(aborted), return 
-      for each tool_use block:
-        emit tool_call()
-        res = tools.execute()
-        emit tool_result()
-      append { role: user, content: [tool_result blocks] } to messages 
-
-#### cmd/agent (CLI):
-- orbitalcode run <task>
-- SIGINT -> cancel(user)
+- **SDK coupling:** `internal/agent` and `internal/tool` depend directly on `sashabaranov/go-openai` rather than a provider-agnostic interface.
+- **No streaming:** `CreateChatCompletion` blocks until the full response is returned.
+- **No safety boundaries:** `read_file` and `write_file` have no path containment, size caps, or confirmation prompts.
+- **No cancellation or budgets:** `cmd/main.go` passes `context.Background()` with no `SIGINT` handler, and the inner loop has no max-turns or timeout guard.
+- **Unsafe indexing:** `resp.Choices[0]` is accessed without a length check.
+- **No tests:** `go test ./...` has no test files yet.

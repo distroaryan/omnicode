@@ -4,9 +4,18 @@ Instructions for AI coding agents working in this repository.
 
 ## Project in one line
 
-**OrbitalCode** is a from-scratch, provider-agnostic agentic coding harness written in Go — a small Claude Code / Codex-style CLI that streams model output, executes local tools, and loops until the task is done.
+**OrbitalCode** is a from-scratch, provider-agnostic agentic coding harness written in Go — a small Claude Code / Codex-style CLI that talks to an LLM, executes local tools, and loops until the task is done.
 
-Read [CONTEXT.md](CONTEXT.md) for current state and [ARCHITECTURE.md](ARCHITECTURE.md) for the target design. `ARCHITECTURE.md` is the spec; the code is an early, partial implementation of it. When they disagree, the spec wins for design questions, the code wins for facts.
+## Documentation guide
+
+Read this file first. Other project docs serve specific roles:
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — **current architecture** (package layout, execution flow, components, and current constraints).
+- [ROADMAP.md](ROADMAP.md) — **past implemented features** and **planned future changes**.
+- [PLAN.md](PLAN.md) — planning notes for the **next feature** (currently empty when no feature is being planned).
+- [CONTEXT.md](CONTEXT.md) — current project status, design decisions, and known rough edges.
+
+When documentation disagrees with the code, the code wins for facts about current behavior.
 
 ## Quick commands
 
@@ -34,11 +43,13 @@ internal/config/         env loading (.env via godotenv) -> Config{BaseURL, APIK
 internal/agent/          the agent loop (LLM call <-> tool execution) and conversation state
 internal/tool/           tool registry type + one file per tool (read_file.go, write_file.go)
 docs/architecture/       design notes taken from Claude Code's published docs
-ARCHITECTURE.md          Phase-1 spec: entities, contracts, event model
+ARCHITECTURE.md          current architecture with diagrams
+ROADMAP.md               implemented features and planned future changes
+PLAN.md                  next feature plan (empty when none is active)
 CONTEXT.md               project status, decisions, gaps, next steps
 ```
 
-Planned but **not yet present**: `internal/provider/` (LLM abstraction), `internal/cli/` (flag parsing, event rendering), the expanded package layout in [PLAN.md](PLAN.md) §3.1, a `Budget` type, and an event stream.
+Planned but **not yet present**: `internal/provider/` (LLM abstraction), `internal/cli/` (flag parsing, event rendering), a `Budget` type, and an event stream.
 
 ## Architecture rules to preserve
 
