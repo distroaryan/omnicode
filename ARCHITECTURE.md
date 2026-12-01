@@ -1,7 +1,5 @@
 # OrbitalCode Architecture
 
-This document describes the **current** architecture of OrbitalCode as implemented in the repository today. For planned future changes, see [ROADMAP.md](ROADMAP.md).
-
 ## 1. Package Layout & Dependencies
 
 OrbitalCode is a single-binary Go CLI organized into four packages:
@@ -75,23 +73,17 @@ client.CreateChatCompletion(ctx, model, messages, tools) |
   v                                                      |
 assistantMsg := resp.Choices[0].Message                  |
   |                                                      |
-  +-- len(ToolCalls) > 0?                                |
-  |     | YES                                            |
-  |     v                                                |
-  |   Append assistantMsg (must precede tool results)    |
-  |   For each tc in ToolCalls:                          |
-  |     findTool(tc.Function.Name) -> Execute(args)      |
-  |     Append {role: tool, content, ToolCallID: tc.ID}  |
-  |     (tool errors become text in content)             |
-  |     +------------------------------------------------+
-  |
-  +-- NO (final text answer)
-        |
-        v
-      Append assistantMsg
-      Print "Assistant: <content>"
-        |
-        +--> Back to [Outer REPL Loop]
+  +--[ len(ToolCalls) > 0 ]--+                           |
+  |                          |                           |
+  v (YES)                    v (NO)                      |
+Append assistantMsg        Append assistantMsg           |
+(must precede tool msgs)   Print "Assistant: <content>"  |
+For each tc in ToolCalls:    |                           |
+  findTool -> Execute        +--> Back to                |
+  Append role=tool                [Outer REPL Loop]      |
+  (errors become text)                                   |
+  |                                                      |
+  +------------------------------------------------------+
 ```
 
 ```mermaid

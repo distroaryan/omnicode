@@ -1,6 +1,6 @@
 # ROADMAP.md
 
-Tracks what **OrbitalCode** has implemented so far and what is planned next. For the current codebase structure and control flow, see [ARCHITECTURE.md](ARCHITECTURE.md).
+Tracks implemented features and planned future changes for **OrbitalCode**.
 
 ## Status Legend
 
