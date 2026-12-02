@@ -18,6 +18,7 @@ type Agent struct {
 	model          string
 	getUserMessage func() (string, bool)
 	tools          []tool.ToolDefinition
+	env            tool.Env
 	messages       []openai.ChatCompletionMessage
 	logger         *slog.Logger
 }
@@ -27,6 +28,7 @@ func New(
 	model string,
 	getUserMessage func() (string, bool),
 	tools []tool.ToolDefinition,
+	env tool.Env,
 	logger *slog.Logger,
 ) *Agent {
 	if logger == nil {
@@ -37,6 +39,7 @@ func New(
 		model:          model,
 		getUserMessage: getUserMessage,
 		tools:          tools,
+		env:            env,
 		logger:         logger,
 		messages: []openai.ChatCompletionMessage{
 			{
@@ -118,6 +121,11 @@ func (a *Agent) Run(ctx context.Context) error {
 				a.messages = append(a.messages, assistantMsg)
 
 				for _, tc := range assistantMsg.ToolCalls {
+					if ctx.Err() != nil {
+						a.logger.Info("run interrupted during tool execution")
+						fmt.Println("\nInterrupted. Exiting OrbitalCode.")
+						return nil
+					}
 					a.logger.Info("invoking tool", "tool", tc.Function.Name, "call_id", tc.ID)
 					t, found := a.findTool(tc.Function.Name)
 					var output string
@@ -126,7 +134,7 @@ func (a *Agent) Run(ctx context.Context) error {
 						output = fmt.Sprintf("Error: unknown tool '%s'", tc.Function.Name)
 					} else {
 						var execErr error
-						output, execErr = t.Execute(json.RawMessage(tc.Function.Arguments))
+						output, execErr = t.Execute(ctx, a.env, json.RawMessage(tc.Function.Arguments))
 						if execErr != nil {
 							a.logger.Warn("tool execution failed", "tool", t.Name, "error", execErr)
 							output = fmt.Sprintf("Error executing tool '%s': %v", t.Name, execErr)

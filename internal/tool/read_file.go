@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -21,14 +22,18 @@ var ReadFileTool = ToolDefinition{
 		},
 		Required: []string{"path"},
 	},
-	Execute: func(args json.RawMessage) (string, error) {
+	Execute: func(ctx context.Context, env Env, args json.RawMessage) (string, error) {
 		var input struct {
 			Path string `json:"path"`
 		}
 		if err := json.Unmarshal(args, &input); err != nil {
 			return "", fmt.Errorf("invalid arguments: %w", err)
 		}
-		data, err := os.ReadFile(input.Path)
+		targetPath, err := env.ResolvePath(input.Path)
+		if err != nil {
+			return "", err
+		}
+		data, err := os.ReadFile(targetPath)
 		if err != nil {
 			return "", err
 		}

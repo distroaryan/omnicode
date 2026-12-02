@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -26,7 +27,7 @@ var WriteFileTool = ToolDefinition{
 		},
 		Required: []string{"path", "content"},
 	},
-	Execute: func(args json.RawMessage) (string, error) {
+	Execute: func(ctx context.Context, env Env, args json.RawMessage) (string, error) {
 		var input struct {
 			Path    string `json:"path"`
 			Content string `json:"content"`
@@ -34,15 +35,19 @@ var WriteFileTool = ToolDefinition{
 		if err := json.Unmarshal(args, &input); err != nil {
 			return "", fmt.Errorf("invalid arguments: %w", err)
 		}
+		targetPath, err := env.ResolvePath(input.Path)
+		if err != nil {
+			return "", err
+		}
 		// Ensure parent directory exists if path contains directories
-		dir := filepath.Dir(input.Path)
+		dir := filepath.Dir(targetPath)
 		if dir != "" && dir != "." {
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				return "", fmt.Errorf("failed to create directory '%s': %w", dir, err)
 			}
 		}
 		// Write content to disk
-		if err := os.WriteFile(input.Path, []byte(input.Content), 0644); err != nil {
+		if err := os.WriteFile(targetPath, []byte(input.Content), 0644); err != nil {
 			return "", fmt.Errorf("failed to write file '%s': %w", input.Path, err)
 		}
 		return fmt.Sprintf("Successfully wrote %d bytes to %s", len(input.Content), input.Path), nil
