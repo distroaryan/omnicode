@@ -36,8 +36,6 @@ This plan covers **Roadmap Phase 3** on top of the current codebase (`cmd/main.g
 ## 2. Shared Tool Helpers (`internal/tool/helpers.go`)
 
 To avoid duplicating logic across tools:
-- `writeFileAtomic(path string, data []byte, perm os.FileMode) error`:
-  - Creates a temp file in `filepath.Dir(path)` via `os.CreateTemp`, writes `data`, syncs/closes, sets permissions, and renames over `path`, removing the temp file on any error.
 - `isBinaryData(sample []byte) bool`:
   - Checks for NUL (`\x00`) bytes or invalid UTF-8 (ignoring an incomplete trailing rune at the sample boundary) on an initial read buffer (e.g., up to 8 KiB).
 
@@ -65,7 +63,7 @@ To avoid duplicating logic across tools:
   - Reject if target exists and is a directory.
   - Preserve existing file mode if overwriting; default to `0644` for new files.
   - Create parent directories (`os.MkdirAll`) when needed.
-  - Write using `writeFileAtomic`.
+  - Write using `os.WriteFile`.
   - Return a concise message stating bytes written, path, and whether the file was created or overwritten.
 
 ---
@@ -84,7 +82,7 @@ To avoid duplicating logic across tools:
   - Count occurrences of `old_string`:
     - `0`: return error (`old_string not found in <path>`).
     - `> 1`: return error (`old_string matched N times in <path>; include more surrounding context to make it unique`).
-    - `1`: replace once and write via `writeFileAtomic`, preserving existing file permissions.
+    - `1`: replace once and write via `os.WriteFile`, preserving existing file permissions.
   - Return a concise confirmation (path and line/byte summary).
 
 ### 4.2 `list_dir` (`internal/tool/list_dir.go`)

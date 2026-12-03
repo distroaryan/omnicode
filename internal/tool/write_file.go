@@ -12,13 +12,13 @@ import (
 
 var WriteFileTool = ToolDefinition{
 	Name:        "write_file",
-	Description: "Write content to a file at the given path. Creates the file if it does not exist, or overwrites it if it already exists.",
+	Description: "Write content to a file at the given path inside the workspace. Creates parent directories and the file if it does not exist, or overwrites it if it already exists.",
 	Parameters: jsonschema.Definition{
 		Type: jsonschema.Object,
 		Properties: map[string]jsonschema.Definition{
 			"path": {
 				Type:        jsonschema.String,
-				Description: "The relative or absolute file path to write to.",
+				Description: "The relative or absolute file path to write to (must be inside the workspace).",
 			},
 			"content": {
 				Type:        jsonschema.String,
@@ -39,17 +39,35 @@ var WriteFileTool = ToolDefinition{
 		if err != nil {
 			return "", err
 		}
-		// Ensure parent directory exists if path contains directories
+
+		perm := os.FileMode(0644)
+		existed := false
+		if info, err := os.Stat(targetPath); err == nil {
+			if info.IsDir() {
+				return "", fmt.Errorf("%q is a directory", input.Path)
+			}
+			existed = true
+			perm = info.Mode().Perm()
+		} else if !os.IsNotExist(err) {
+			return "", fmt.Errorf("failed to stat file '%s': %w", input.Path, err)
+		}
+
+		// Ensure parent directory exists if path contains directories.
 		dir := filepath.Dir(targetPath)
 		if dir != "" && dir != "." {
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				return "", fmt.Errorf("failed to create directory '%s': %w", dir, err)
 			}
 		}
-		// Write content to disk
-		if err := os.WriteFile(targetPath, []byte(input.Content), 0644); err != nil {
+
+		if err := os.WriteFile(targetPath, []byte(input.Content), perm); err != nil {
 			return "", fmt.Errorf("failed to write file '%s': %w", input.Path, err)
 		}
-		return fmt.Sprintf("Successfully wrote %d bytes to %s", len(input.Content), input.Path), nil
+
+		action := "created"
+		if existed {
+			action = "overwrote"
+		}
+		return fmt.Sprintf("Successfully %s %s (%d bytes)", action, input.Path, len(input.Content)), nil
 	},
 }
