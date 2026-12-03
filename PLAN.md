@@ -77,7 +77,7 @@ To avoid duplicating logic across tools:
   - `old_string` (string, required)
   - `new_string` (string, required)
 - **Behavior**:
-  - Resolve path via `env.ResolvePath`; reject directories, missing files, and binary files.
+  - Resolve path via `env.ResolvePath`; reject directories, missing files, and binary files (using `isBinaryData`).
   - Reject empty `old_string` or `old_string == new_string`.
   - Count occurrences of `old_string`:
     - `0`: return error (`old_string not found in <path>`).
@@ -120,16 +120,28 @@ To avoid duplicating logic across tools:
   - Scan line by line, format matches as `<relpath>:<line>: <text>` (truncating very long lines to e.g. 200 chars).
   - Stop at `max_results` and append a truncation notice.
 
+### 4.5 `run_shell` (`internal/tool/run_shell.go`)
+- **Description**: Explicitly state that it executes a shell command inside `env.WorkDir` with side effects, requires user confirmation, and blocks destructive delete operations.
+- **Parameters**:
+  - `command` (string, required): shell command to run (via `sh -c` or `bash -c`).
+  - `timeout_seconds` (integer, optional, default `30`, capped at e.g. `120`).
+- **Behavior & Safety**:
+  - Reject empty commands and block destructive delete patterns (e.g., `rm -rf`, `rm -fr`, `rm -r /`, `mkfs`, `dd if=`, etc.) before prompting.
+  - Require explicit user confirmation (via an approval hook on `tool.Env` or `stdin` prompt) before executing.
+  - Set `cmd.Dir = env.WorkDir`, enforce `timeout_seconds` via `context.WithTimeout`, and kill the full process group on timeout or `ctx` cancellation.
+  - Capture combined stdout/stderr capped at e.g. `64 KiB` and return exit code + output.
+
 ---
 
 ## 5. Verification & Docs
 
-- **Unit tests (`internal/tool/*_test.go`)**:
+- **Unit tests (`internal/tool/tool_test.go`)**:
   - `Env.ResolvePath`: relative paths, absolute inside workspace, `..` traversal rejection, symlink escape rejection, non-existent nested target paths.
   - `read_file`: full read, `offset`/`limit`, out-of-bounds offset, directory rejection, binary rejection, line-length / byte-cap truncation.
   - `write_file`: new file + parent dirs, overwrite preserving mode, directory rejection, workspace escape rejection.
   - `edit_file`: unique match replacement, 0-match error, multi-match error, empty `old_string` error, binary rejection.
   - `list_dir`, `glob` (including `**`), `grep` (regex, `fixed_strings`, `include`, binary skip, `max_results` cap).
+  - `run_shell`: destructive command rejection (`rm -rf`, etc.), approval denial, timeout, and basic command execution.
 - **Checks**:
   - `go build ./...`
   - `go vet ./...`

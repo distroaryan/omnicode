@@ -386,3 +386,422 @@ func TestWriteFileTool(t *testing.T) {
 		}
 	})
 }
+
+// TestEditFileTool verifies unique string replacement with permission preservation,
+// match count errors, invalid arguments, binary file rejection, and directory rejection.
+func TestEditFileTool(t *testing.T) {
+	dir := t.TempDir()
+	env, err := NewEnv(dir)
+	if err != nil {
+		t.Fatalf("NewEnv: %v", err)
+	}
+	ctx := context.Background()
+
+	scriptPath := filepath.Join(env.WorkDir, "script.sh")
+	if err := os.WriteFile(scriptPath, []byte("#!/bin/sh\necho old\n"), 0755); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(env.WorkDir, "multi.txt"), []byte("dup\ndup\n"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(env.WorkDir, "bin.dat"), []byte("ELF\x00\x01"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(env.WorkDir, "adir"), 0755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+
+	t.Run("unique match replacement preserves permissions", func(t *testing.T) {
+		out, err := EditFileTool.Execute(ctx, env, json.RawMessage(`{"path":"script.sh","old_string":"echo old","new_string":"echo new"}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.Contains(out, "Successfully edited script.sh") {
+			t.Fatalf("unexpected output: %q", out)
+		}
+		data, err := os.ReadFile(scriptPath)
+		if err != nil || string(data) != "#!/bin/sh\necho new\n" {
+			t.Fatalf("content = %q, err = %v", data, err)
+		}
+		info, err := os.Stat(scriptPath)
+		if err != nil {
+			t.Fatalf("Stat: %v", err)
+		}
+		if info.Mode().Perm() != 0755 {
+			t.Fatalf("perm = %v, want 0755", info.Mode().Perm())
+		}
+	})
+
+	t.Run("zero matches rejected", func(t *testing.T) {
+		_, err := EditFileTool.Execute(ctx, env, json.RawMessage(`{"path":"script.sh","old_string":"missing","new_string":"x"}`))
+		if err == nil || !strings.Contains(err.Error(), "not found") {
+			t.Fatalf("expected not found error, got %v", err)
+		}
+	})
+
+	t.Run("multiple matches rejected", func(t *testing.T) {
+		_, err := EditFileTool.Execute(ctx, env, json.RawMessage(`{"path":"multi.txt","old_string":"dup","new_string":"one"}`))
+		if err == nil || !strings.Contains(err.Error(), "matched 2 times") {
+			t.Fatalf("expected multi-match error, got %v", err)
+		}
+	})
+
+	t.Run("empty old_string rejected", func(t *testing.T) {
+		_, err := EditFileTool.Execute(ctx, env, json.RawMessage(`{"path":"script.sh","old_string":"","new_string":"x"}`))
+		if err == nil || !strings.Contains(err.Error(), "old_string must not be empty") {
+			t.Fatalf("expected empty old_string error, got %v", err)
+		}
+	})
+
+	t.Run("identical old_string and new_string rejected", func(t *testing.T) {
+		_, err := EditFileTool.Execute(ctx, env, json.RawMessage(`{"path":"script.sh","old_string":"echo new","new_string":"echo new"}`))
+		if err == nil || !strings.Contains(err.Error(), "must be different") {
+			t.Fatalf("expected identical strings error, got %v", err)
+		}
+	})
+
+	t.Run("binary file rejected", func(t *testing.T) {
+		_, err := EditFileTool.Execute(ctx, env, json.RawMessage(`{"path":"bin.dat","old_string":"ELF","new_string":"BIN"}`))
+		if err == nil || !strings.Contains(err.Error(), "binary") {
+			t.Fatalf("expected binary file error, got %v", err)
+		}
+	})
+
+	t.Run("directory rejected", func(t *testing.T) {
+		_, err := EditFileTool.Execute(ctx, env, json.RawMessage(`{"path":"adir","old_string":"a","new_string":"b"}`))
+		if err == nil || !strings.Contains(err.Error(), "directory") {
+			t.Fatalf("expected directory error, got %v", err)
+		}
+	})
+}
+
+// TestListDirTool verifies default directory listing, empty directories,
+// max_entries truncation, non-directory errors, and invalid max_entries validation.
+func TestListDirTool(t *testing.T) {
+	dir := t.TempDir()
+	env, err := NewEnv(dir)
+	if err != nil {
+		t.Fatalf("NewEnv: %v", err)
+	}
+	ctx := context.Background()
+
+	if err := os.WriteFile(filepath.Join(env.WorkDir, "a.txt"), []byte("hello"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(env.WorkDir, "b.txt"), []byte("world!"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(env.WorkDir, "empty"), 0755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(env.WorkDir, "sub"), 0755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+
+	t.Run("default dot listing", func(t *testing.T) {
+		out, err := ListDirTool.Execute(ctx, env, json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := "a.txt (5 B)\nb.txt (6 B)\nempty/\nsub/"
+		if out != want {
+			t.Fatalf("got:\n%q\nwant:\n%q", out, want)
+		}
+	})
+
+	t.Run("empty directory", func(t *testing.T) {
+		out, err := ListDirTool.Execute(ctx, env, json.RawMessage(`{"path":"empty"}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if out != "(empty directory)" {
+			t.Fatalf("got %q, want (empty directory)", out)
+		}
+	})
+
+	t.Run("max_entries truncation", func(t *testing.T) {
+		out, err := ListDirTool.Execute(ctx, env, json.RawMessage(`{"max_entries":2}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := "a.txt (5 B)\nb.txt (6 B)\n[showing 2 of 4 entries]"
+		if out != want {
+			t.Fatalf("got:\n%q\nwant:\n%q", out, want)
+		}
+	})
+
+	t.Run("non-directory rejected", func(t *testing.T) {
+		_, err := ListDirTool.Execute(ctx, env, json.RawMessage(`{"path":"a.txt"}`))
+		if err == nil || !strings.Contains(err.Error(), "not a directory") {
+			t.Fatalf("expected non-directory error, got %v", err)
+		}
+	})
+
+	t.Run("invalid max_entries rejected", func(t *testing.T) {
+		_, err := ListDirTool.Execute(ctx, env, json.RawMessage(`{"max_entries":0}`))
+		if err == nil || !strings.Contains(err.Error(), "max_entries must be >= 1") {
+			t.Fatalf("expected invalid max_entries error, got %v", err)
+		}
+	})
+}
+
+// TestGlobTool verifies single-level and recursive glob matching, .git skipping,
+// max_results truncation, empty match output, and empty pattern rejection.
+func TestGlobTool(t *testing.T) {
+	dir := t.TempDir()
+	env, err := NewEnv(dir)
+	if err != nil {
+		t.Fatalf("NewEnv: %v", err)
+	}
+	ctx := context.Background()
+
+	files := []string{
+		"a.go",
+		"sub/b.go",
+		"sub/deep/c.go",
+		"sub/note.txt",
+		".git/config",
+		".git/ignored.go",
+	}
+	for _, rel := range files {
+		full := filepath.Join(env.WorkDir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatalf("MkdirAll: %v", err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+	}
+
+	t.Run("star matches top-level only", func(t *testing.T) {
+		out, err := GlobTool.Execute(ctx, env, json.RawMessage(`{"pattern":"*.go"}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if out != "a.go" {
+			t.Fatalf("got %q, want %q", out, "a.go")
+		}
+	})
+
+	t.Run("double-star matches recursively and skips .git", func(t *testing.T) {
+		out, err := GlobTool.Execute(ctx, env, json.RawMessage(`{"pattern":"**/*.go"}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := "a.go\nsub/b.go\nsub/deep/c.go"
+		if out != want {
+			t.Fatalf("got:\n%q\nwant:\n%q", out, want)
+		}
+		if strings.Contains(out, ".git") {
+			t.Fatalf("expected .git to be skipped, got %q", out)
+		}
+	})
+
+	t.Run("max_results truncation", func(t *testing.T) {
+		out, err := GlobTool.Execute(ctx, env, json.RawMessage(`{"pattern":"**/*.go","max_results":2}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := "a.go\nsub/b.go\n\n[truncated: showing 2 of 3 matches]"
+		if out != want {
+			t.Fatalf("got:\n%q\nwant:\n%q", out, want)
+		}
+	})
+
+	t.Run("no matches", func(t *testing.T) {
+		out, err := GlobTool.Execute(ctx, env, json.RawMessage(`{"pattern":"*.rs"}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if out != "(no matches)" {
+			t.Fatalf("got %q, want (no matches)", out)
+		}
+	})
+
+	t.Run("empty pattern rejected", func(t *testing.T) {
+		_, err := GlobTool.Execute(ctx, env, json.RawMessage(`{"pattern":"   "}`))
+		if err == nil || !strings.Contains(err.Error(), "pattern must not be empty") {
+			t.Fatalf("expected empty pattern error, got %v", err)
+		}
+	})
+}
+
+// TestGrepTool verifies regex and fixed-string search, include glob filtering,
+// single-file search, binary file skipping, max_results truncation, and invalid regex errors.
+func TestGrepTool(t *testing.T) {
+	dir := t.TempDir()
+	env, err := NewEnv(dir)
+	if err != nil {
+		t.Fatalf("NewEnv: %v", err)
+	}
+	ctx := context.Background()
+
+	testFiles := map[string][]byte{
+		"main.go":          []byte("package main\nfunc hello() {}\nfunc world() {}\n"),
+		"sub/helper.go":    []byte("package sub\nfunc helper123() {}\n"),
+		"readme.md":        []byte("hello world\n"),
+		"literal.txt":      []byte("a+b(c)\naXbXc\n"),
+		"bin.dat":          []byte("hello\x00world\n"),
+		".git/ignored.txt": []byte("hello\n"),
+	}
+	for rel, content := range testFiles {
+		full := filepath.Join(env.WorkDir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatalf("MkdirAll: %v", err)
+		}
+		if err := os.WriteFile(full, content, 0644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+	}
+
+	t.Run("regex match across workspace", func(t *testing.T) {
+		out, err := GrepTool.Execute(ctx, env, json.RawMessage(`{"pattern":"func [a-z]+[0-9]*"}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		for _, want := range []string{
+			"main.go:2: func hello() {}",
+			"main.go:3: func world() {}",
+			"sub/helper.go:2: func helper123() {}",
+		} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("missing %q in:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("fixed_strings literal match", func(t *testing.T) {
+		out, err := GrepTool.Execute(ctx, env, json.RawMessage(`{"pattern":"a+b(c)","fixed_strings":true}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if out != "literal.txt:1: a+b(c)" {
+			t.Fatalf("got %q, want %q", out, "literal.txt:1: a+b(c)")
+		}
+	})
+
+	t.Run("include glob filter", func(t *testing.T) {
+		out, err := GrepTool.Execute(ctx, env, json.RawMessage(`{"pattern":"hello","include":"*.md"}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if out != "readme.md:1: hello world" {
+			t.Fatalf("got %q, want %q", out, "readme.md:1: hello world")
+		}
+	})
+
+	t.Run("single file path", func(t *testing.T) {
+		out, err := GrepTool.Execute(ctx, env, json.RawMessage(`{"pattern":"hello","path":"main.go"}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if out != "main.go:2: func hello() {}" {
+			t.Fatalf("got %q, want %q", out, "main.go:2: func hello() {}")
+		}
+	})
+
+	t.Run("binary file skipped", func(t *testing.T) {
+		out, err := GrepTool.Execute(ctx, env, json.RawMessage(`{"pattern":"hello"}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if strings.Contains(out, "bin.dat") || strings.Contains(out, ".git") {
+			t.Fatalf("expected binary and .git files to be skipped, got:\n%s", out)
+		}
+	})
+
+	t.Run("max_results truncation", func(t *testing.T) {
+		out, err := GrepTool.Execute(ctx, env, json.RawMessage(`{"pattern":"func","max_results":2}`))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.Contains(out, "... (truncated at 2 matches)") {
+			t.Fatalf("expected truncation footer in:\n%s", out)
+		}
+	})
+
+	t.Run("invalid regex error", func(t *testing.T) {
+		_, err := GrepTool.Execute(ctx, env, json.RawMessage(`{"pattern":"[unclosed"}`))
+		if err == nil || !strings.Contains(err.Error(), "invalid pattern") {
+			t.Fatalf("expected invalid pattern error, got %v", err)
+		}
+	})
+}
+
+// TestRunShellTool verifies destructive command blocking, approval enforcement,
+// execution inside env.WorkDir, and timeout termination.
+func TestRunShellTool(t *testing.T) {
+	dir := t.TempDir()
+	env, err := NewEnv(dir)
+	if err != nil {
+		t.Fatalf("NewEnv: %v", err)
+	}
+	ctx := context.Background()
+
+	t.Run("destructive commands rejected", func(t *testing.T) {
+		envWithApprove := env
+		envWithApprove.Approve = func(context.Context, string, string) (bool, error) {
+			return true, nil
+		}
+		for _, cmd := range []string{"rm -rf /tmp/x", "mkfs.ext4 /dev/sda"} {
+			_, err := RunShellTool.Execute(ctx, envWithApprove, json.RawMessage(`{"command":"`+cmd+`"}`))
+			if err == nil || !strings.Contains(err.Error(), "destructive pattern") {
+				t.Fatalf("command %q: expected destructive pattern error, got %v", cmd, err)
+			}
+		}
+	})
+
+	t.Run("nil Approve denied", func(t *testing.T) {
+		envNoApprove := env
+		envNoApprove.Approve = nil
+		_, err := RunShellTool.Execute(ctx, envNoApprove, json.RawMessage(`{"command":"echo hi"}`))
+		if err == nil || !strings.Contains(err.Error(), "no approval handler configured") {
+			t.Fatalf("expected nil Approve error, got %v", err)
+		}
+	})
+
+	t.Run("user rejection denied", func(t *testing.T) {
+		envReject := env
+		envReject.Approve = func(context.Context, string, string) (bool, error) {
+			return false, nil
+		}
+		_, err := RunShellTool.Execute(ctx, envReject, json.RawMessage(`{"command":"echo hi"}`))
+		if err == nil || !strings.Contains(err.Error(), "rejected by user") {
+			t.Fatalf("expected user rejection error, got %v", err)
+		}
+	})
+
+	t.Run("approved execution in WorkDir", func(t *testing.T) {
+		envApprove := env
+		envApprove.Approve = func(context.Context, string, string) (bool, error) {
+			return true, nil
+		}
+
+		out, err := RunShellTool.Execute(ctx, envApprove, json.RawMessage(`{"command":"pwd"}`))
+		if err != nil {
+			t.Fatalf("pwd unexpected error: %v", err)
+		}
+		if !strings.Contains(out, "exit code: 0") || !strings.Contains(out, env.WorkDir) {
+			t.Fatalf("pwd output = %q, want exit code 0 and %q", out, env.WorkDir)
+		}
+
+		out, err = RunShellTool.Execute(ctx, envApprove, json.RawMessage(`{"command":"echo hi"}`))
+		if err != nil {
+			t.Fatalf("echo unexpected error: %v", err)
+		}
+		if strings.TrimSpace(out) != "exit code: 0\nhi" {
+			t.Fatalf("echo output = %q, want %q", out, "exit code: 0\nhi")
+		}
+	})
+
+	t.Run("timeout kills process", func(t *testing.T) {
+		envApprove := env
+		envApprove.Approve = func(context.Context, string, string) (bool, error) {
+			return true, nil
+		}
+		_, err := RunShellTool.Execute(ctx, envApprove, json.RawMessage(`{"command":"sleep 5","timeout_seconds":1}`))
+		if err == nil || !strings.Contains(err.Error(), "timed out after 1 seconds") {
+			t.Fatalf("expected timeout error, got %v", err)
+		}
+	})
+}

@@ -15,6 +15,9 @@ import (
 // Env provides the execution environment and workspace boundary for tools.
 type Env struct {
 	WorkDir string
+	// Approve prompts the operator before executing side-effectful operations such as shell commands.
+	// If nil, operations requiring approval are denied.
+	Approve func(ctx context.Context, action, detail string) (bool, error)
 }
 
 // NewEnv constructs an Env rooted at workDir after resolving it to a canonical directory path.

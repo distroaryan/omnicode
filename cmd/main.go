@@ -69,9 +69,28 @@ func main() {
 		logger.Error("failed to initialize tool environment", "error", err)
 		os.Exit(1)
 	}
+	env.Approve = func(ctx context.Context, action, detail string) (bool, error) {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		fmt.Printf("\nApprove %s: %s [y/N]: ", action, detail)
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				return false, err
+			}
+			return false, nil
+		}
+		answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
+		return answer == "y" || answer == "yes", nil
+	}
 	tools := []tool.ToolDefinition{
 		tool.ReadFileTool,
 		tool.WriteFileTool,
+		tool.EditFileTool,
+		tool.ListDirTool,
+		tool.GlobTool,
+		tool.GrepTool,
+		tool.RunShellTool,
 	}
 	// 5. Initialize and run Agent
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
