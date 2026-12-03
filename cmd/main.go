@@ -58,17 +58,46 @@ func main() {
 		return input, true
 	}
 
-	// 4. Register tools
+	// 4. Register tools and workspace environment
+	cwd, err := os.Getwd()
+	if err != nil {
+		logger.Error("failed to determine working directory", "error", err)
+		os.Exit(1)
+	}
+	env, err := tool.NewEnv(cwd)
+	if err != nil {
+		logger.Error("failed to initialize tool environment", "error", err)
+		os.Exit(1)
+	}
+	env.Approve = func(ctx context.Context, action, detail string) (bool, error) {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		fmt.Printf("\nApprove %s: %s [y/N]: ", action, detail)
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				return false, err
+			}
+			return false, nil
+		}
+		answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
+		return answer == "y" || answer == "yes", nil
+	}
 	tools := []tool.ToolDefinition{
 		tool.ReadFileTool,
 		tool.WriteFileTool,
+		tool.EditFileTool,
+		tool.ListDirTool,
+		tool.GlobTool,
+		tool.GrepTool,
+		tool.RunShellTool,
 	}
 	// 5. Initialize and run Agent
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	logger.Info("initializing agent", "model", cfg.Model, "base_url", cfg.BaseURL, "tools", len(tools))
-	orbitalAgent := agent.New(client, cfg.Model, getUserMessage, tools, logger)
+	logger.Info("initializing agent", "model", cfg.Model, "base_url", cfg.BaseURL, "work_dir", env.WorkDir, "tools", len(tools))
+	orbitalAgent := agent.New(client, cfg.Model, getUserMessage, tools, env, logger)
 	fmt.Println("OrbitalCode Agent initialized! Type 'exit' to quit.")
 	if err := orbitalAgent.Run(ctx); err != nil {
 		logger.Error("fatal agent error", "error", err)
