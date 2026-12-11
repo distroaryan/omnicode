@@ -38,3 +38,6 @@ index.html
 
 # Local agent working memory — never pushed (PLAN.md and ROADMAP.md are tracked)
 /MEMORY.md
+
+# Local reference repositories
+/repos/
