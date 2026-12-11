@@ -97,6 +97,29 @@ Planned tools from the roadmap: `edit_file`, `list_dir`, `grep`, `glob`, `run_sh
 - Do not claim streaming, budgets, cancellation, or confirmation prompts work until they are actually implemented — they are **not** implemented today.
 - When you finish, report: what changed, how you verified it (`go build`, `go vet`, manual REPL run), and any spec gaps you left behind.
 
+## Pull request descriptions
+
+Follow this structure and rules for every GitHub PR:
+
+- **Concise, concrete points only** — no verbose prose.
+- **No tables** in PR descriptions (use bullet lists instead).
+- **Do not delete the `dev` branch** when merging PRs from `dev`.
+
+Template:
+
+```markdown
+## Changes & Why
+- **<Change> (`<file>`):** <What problem it solves / why it was made.>
+
+## Before vs After
+
+### Before
+- <Previous behavior or limitation.>
+
+### After
+- <New behavior after this PR.>
+```
+
 ## Definition of done
 
 1. `go build ./...` passes.

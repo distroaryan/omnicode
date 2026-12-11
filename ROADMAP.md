@@ -42,16 +42,17 @@ Tracks implemented features and planned future changes for **OrbitalCode**.
 - [ ] Add unit tests for the agent loop and tools using a stub/fake provider (no network required).
 
 ### 3. Inspect & Edit Tools
-- [ ] Pass `context.Context` and a tool `Env` (`WorkDir`, path containment) into `Execute`.
-- [ ] Upgrade `read_file` with `offset`/`limit` line pagination, line numbers, size caps, and binary/directory checks.
-- [ ] Add `edit_file` (exact-match replacement with uniqueness check and atomic write).
-- [ ] Use atomic writes for `write_file` and surface a diff preview when overwriting existing files.
-- [ ] Add `list_dir`, `grep`, and `glob` tools.
+- [x] Pass `context.Context` and a tool `Env` (`WorkDir`, path containment) into `Execute`.
+- [x] Upgrade `read_file` with `offset`/`limit` line pagination, line numbers, size caps, and binary/directory checks.
+- [x] Add `edit_file` (exact-match replacement with uniqueness check).
+- [ ] Use atomic writes for `write_file`/`edit_file` and surface a diff preview when overwriting existing files.
+- [x] Add `list_dir`, `grep`, and `glob` tools.
 
 ### 4. Execution, Approvals & Sandboxing
-- [ ] Add an approval/confirmation gate before destructive operations and shell commands.
-- [ ] Add `run_shell` (with working directory, timeout, output cap, and process-group kill) and `webfetch`.
-- [ ] Enforce path containment and protected paths (e.g., `.env`, `.git`, credential directories).
+- [x] Add an approval/confirmation gate (`Env.Approve`) before shell commands.
+- [x] Add `run_shell` (with working directory, timeout, output cap, destructive-command block, and process-group kill).
+- [ ] Add `webfetch`.
+- [ ] Enforce protected paths (e.g., `.env`, `.git`, credential directories) on top of workspace path containment.
 - [ ] Add OS-level sandboxing for shell execution.
 
 ### 5. Sessions, Context & CLI Polish

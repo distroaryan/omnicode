@@ -11,18 +11,23 @@ Two goals drive the design:
 1. **Provider-agnostic.** The model is reachable through any OpenAI-compatible endpoint. Today it runs against Groq (`api.groq.com/openai/v1`) with `openai/gpt-oss-120b`; the code should not care.
 2. **Understandable internals.** Built from scratch, one layer at a time, rather than wrapping an existing SDK's agent framework. The learner-facing spec is [ARCHITECTURE.md](ARCHITECTURE.md), derived from Claude Code's public docs (see [docs/architecture/01_agentic_loops.md](docs/architecture/01_agentic_loops.md)).
 
-## Current state (Phase 1, in progress)
+## Current state (Phase 1 + Phase 3 tools implemented; Phase 2 provider abstraction next)
 
 What actually works today:
 
 | Capability | Status |
 |---|---|
-| Config from env / `.env` (`GROQ_API_KEY`, `MODEL`, `GROQ_BASE_URL`) | Done |
+| Config from env / `.env` (`GROQ_API_KEY`, `MODEL`, `GROQ_BASE_URL` validated `https`) | Done |
 | Chat completion against an OpenAI-compatible endpoint (Groq) | Done |
-| Interactive REPL (`You:` prompt, `exit`/`quit`) | Done |
-| Multi-step agentic loop: model → tool calls → results → model | Done |
-| `read_file` tool | Done |
-| `write_file` tool (creates parent dirs) | Done |
+| Structured `slog` logging (`internal/logging`) | Done |
+| Interactive REPL (`You:` prompt, `exit`/`quit`, `SIGINT`/`SIGTERM` cancel) | Done |
+| Multi-step agentic loop: model → tool calls → results → model (max 25 turns) | Done |
+| Workspace containment & approval hook (`tool.Env`, symlink-safe `ResolvePath`, `Approve`) | Done |
+| `read_file` tool (`offset`/`limit` pagination, line numbers, binary/dir checks, 64 KiB cap) | Done |
+| `write_file` tool (creates parent dirs, preserves mode, workspace-contained) | Done |
+| `edit_file`, `list_dir`, `glob`, `grep` tools | Done |
+| `run_shell` tool (confirmation gate, destructive-command block, timeout, process-group kill) | Done |
+| Tool unit tests (`internal/tool/tool_test.go`) | Done |
 | System prompt describing the agent and its tool use | Done |
 
 What the spec requires but does **not** exist yet (the full ordered list is in [ROADMAP.md](ROADMAP.md)):
@@ -32,13 +37,12 @@ What the spec requires but does **not** exist yet (the full ordered list is in [
 - **Budgets** — `defaultMaxTurns` (25) caps tool turns per prompt, but there are no `maxTokens` / `maxSeconds` / `maxUsd` limits or per-model pricing.
 - **Event stream** — `AgentEvent` (text_delta, tool_call, tool_result, turn_end, run_end, error) is spec-only; the current code prints with `fmt.Printf`.
 - **`Provider` interface** — `internal/agent` is coupled to `*openai.Client`.
-- **Editing and search** — no `edit_file`, `grep`, `glob` or `list_dir`; whole-file `write_file` is the only way to change code.
-- **Remaining core tools** — `edit_file`, `list_dir`, `grep`, `glob`, `run_shell` (with confirmation), `webfetch`.
+- **Remaining tools & write hardening** — `webfetch`, plus atomic writes / diff preview on `write_file` and `edit_file`.
 - **Sessions** — no persistence, resume, fork or undo; every process start is a blank transcript.
-- **Context management** — no token accounting, tool-output truncation or compaction; long runs fail at the provider limit.
-- **Safety layers** — no permission engine and no OS sandbox; paths and shell (when added) are unguarded.
+- **Context management** — no token accounting or compaction; long runs fail at the provider limit.
+- **Additional safety layers** — workspace containment and `run_shell` confirmation exist, but there is no protected-path denylist (`.env`, `.git`, credentials) or OS-level shell sandbox yet.
 - **CLI ergonomics** — the spec's `orbitalcode run <task>` non-interactive form; today it is REPL-only, with no flags and no `--model`/`--tools` selection.
-- **Tests** — none. `go test ./...` passes vacuously.
+- **Agent & provider tests** — `internal/tool` has unit tests, while `cmd`, `internal/agent`, `internal/config`, and `internal/logging` have no tests yet.
 
 For the ordered list of implemented and planned capabilities, see [ROADMAP.md](ROADMAP.md).
 
@@ -48,17 +52,18 @@ For the ordered list of implemented and planned capabilities, see [ROADMAP.md](R
 cmd/main.go
   config.Load()                      -> BaseURL, APIKey, Model from env/.env
   openai.NewClientWithConfig(...)    -> OpenAI-compatible client pointed at Groq
-  tools := []ToolDefinition{ReadFileTool, WriteFileTool}
-  agent.New(client, model, getUserMessage, tools)
-  agent.Run(context.Background())
+  tool.NewEnv(cwd) + env.Approve     -> workspace-contained Env & stdin confirmation hook
+  tools := []ToolDefinition{ReadFile, WriteFile, EditFile, ListDir, Glob, Grep, RunShell}
+  agent.New(client, model, getUserMessage, tools, env, logger)
+  agent.Run(ctx)
         |
         |  outer loop: read line from stdin (bufio.Scanner)
         |    append {role: user}
-        |  inner loop:
-        |    client.CreateChatCompletion(messages, tools)
+        |  inner loop (up to defaultMaxTurns = 25):
+        |    client.CreateChatCompletion(ctx, messages, tools)
         |    if ToolCalls present:
         |      append assistant msg (carries ToolCallID)
-        |      for each call: findTool -> Execute(json args)
+        |      for each call: findTool -> Execute(ctx, env, json args)
         |      append one {role: tool, tool_call_id} per call
         |      continue inner loop
         |    else: append assistant msg, print "Assistant: ...", break
@@ -66,7 +71,7 @@ cmd/main.go
       next user turn
 ```
 
-Key types: `tool.ToolDefinition` (`Name`, `Description`, `Parameters jsonschema.Definition`, `Execute func(json.RawMessage) (string, error)`) and `agent.Agent` (client, model, input callback, tools, message history).
+Key types: `tool.Env` (`WorkDir`, `Approve`), `tool.ToolDefinition` (`Name`, `Description`, `Parameters jsonschema.Definition`, `Execute func(context.Context, Env, json.RawMessage) (string, error)`), and `agent.Agent` (client, model, input callback, tools, env, message history, logger).
 
 ## Design decisions worth knowing
 
@@ -74,8 +79,8 @@ Key types: `tool.ToolDefinition` (`Name`, `Description`, `Parameters jsonschema.
 - **Tools carry their own schema.** Co-locating JSON Schema with the Go closure makes adding tools mechanical and keeps the model's view and the implementation in sync.
 - **Tool errors are conversational.** A failed tool returns an error string that is fed back to the model as a `tool` message, so the model can recover. Only LLM call failures abort the run (and currently return out of `Run` entirely).
 - **Input is injected, not hardcoded.** `getUserMessage func() (string, bool)` is passed into `agent.New`, which is what will later allow a non-interactive `run <task>` mode or a TUI without touching the loop.
-- **No confirmation layer yet.** `write_file` executes immediately. The spec requires confirmation for `run_shell`; the `env: {cwd, confirm()}` hook from the spec does not exist, so nothing can be gated. This is a safety gap to close before adding shell execution or broader write access.
-- **No path sandboxing.** `read_file`/`write_file` accept any relative or absolute path, including outside the repo. Fine while the operator is the only user; a real risk once the agent is run unattended.
+- **Confirmation gate for shell execution.** `run_shell` requires `env.Approve(ctx, "run_shell", cmd)` before executing and blocks destructive command patterns upfront. File writes/edits (`write_file`, `edit_file`) execute immediately within `env.WorkDir`.
+- **Workspace path containment.** All file/directory tools resolve paths through `env.ResolvePath`, rejecting `..` traversal and symlinks escaping `env.WorkDir`. Protected-path denylisting (`.env`, `.git`, credential files) and OS-level shell sandboxing are not implemented yet.
 
 ## Known rough edges / inconsistencies
 
@@ -91,11 +96,9 @@ Key types: `tool.ToolDefinition` (`Name`, `Description`, `Parameters jsonschema.
 
 See [ROADMAP.md](ROADMAP.md) for the authoritative checklist:
 
-1. **Stability & safety fixes** — guard `resp.Choices[0]`, skip empty REPL input, check `scanner.Err()`, add `SIGINT` cancellation and a max-turns guard, add `.gitattributes`.
-2. **Core runtime & provider abstraction** — provider-neutral types + `Provider` interface, isolate `go-openai` in an adapter, decouple `Agent.Run(ctx, task)` from the REPL, add unit tests with a stub provider.
-3. **Inspect & edit tools** — `tool.Env` with path containment, ranged `read_file`, exact-match `edit_file`, `list_dir`, `grep`, `glob`.
-4. **Execution, approvals & sandboxing** — confirmation gate, `run_shell`, `webfetch`, protected paths, OS-level sandbox.
-5. **Sessions, context & CLI polish** — streaming output, non-interactive `run` mode, session persistence, context compaction, additional providers.
+1. **Core runtime & provider abstraction (Next)** — provider-neutral types + `Provider` interface, isolate `go-openai` in an adapter, decouple `Agent.Run(ctx, task)` from the REPL, add unit tests for `internal/agent` with a stub provider.
+2. **Remaining tool hardening & safety** — atomic writes + diff preview for `write_file`/`edit_file`, `webfetch`, protected paths (`.env`, `.git`), and OS-level shell sandboxing.
+3. **Sessions, context & CLI polish** — streaming output, non-interactive `run` mode, session persistence, context compaction, additional providers.
 
 ## Glossary
 
